@@ -33504,7 +33504,7 @@ async function acctAsk0(path, body, ms) {
     clearTimeout(t);
     const d = await r.json().catch(() => ({}));
     if (d && d.banned) { banLock(d.why); return { ok: false, banned: true, why: d.why || '이용이 정지되었습니다' }; }
-    if (!r.ok || !d.ok) return { ok: false, why: d.why || ASK_SAY[r.status] || ('서버가 ' + r.status), status: r.status };
+    if (!r.ok || !d.ok) return { ok: false, why: d.why || ASK_SAY[r.status] || ('서버가 ' + r.status), status: r.status, wiped: !!d.wiped };
     if (d.undel) setTimeout(() => toast('계정 지우기 신청을 물렀다 — 다시 반갑다'), 700);   /* 판 69 */
     return d;
   } catch (e) {
@@ -33521,6 +33521,7 @@ async function acctPush() {
   if (!acctOn()) return { ok: false, why: '로그인되어 있지 않다' };
   const r = await acctAsk('/auth/push', { token: ACCT.token, save: Object.assign({}, META, { _run: runRaw() }) });
   if (r.ok) { ACCT.at = r.at; acctSave(); }
+  else if (r.wiped) acctWiped();                 /* 판 89 — 초기화된 계정: 이 기계의 옛 기록을 버리고 서버의 것을 받는다 */
   else if (/들어와 있지 않다|없는 이름|없는 아이디/.test(r.why || '')) { ACCT = { id: '', token: '', at: 0 }; acctSave(); toast('로그인이 풀렸다 — 다시 로그인하면 서버 저장이 이어진다 (이 기기의 판은 그대로)'); }   /* 조용히 풀리던 것 (판 69) */
   return r;
 }
@@ -35328,6 +35329,14 @@ function acctTake(save, other) {
        앞 주인의 기록은 이 기계에 한 벌 남겨 둔다 (ACCTBAK_LS) — 서버에도 이미 올라가 있다
      · 주인이 없는 기록(로그인하기 전에 하던 것)은 예전처럼 처음 들어온 계정에 올린다
      · 로그아웃할 때는 먼저 서버에 올리고 나간다 */
+/* 판 89 — 계정이 초기화되었다(서버가 옛 기록을 받지 않는다) — 서버의 새 기록으로 바꿔 끼운다 */
+let _wipeBusy = false;
+async function acctWiped() {
+  if (_wipeBusy || !acctOn()) return; _wipeBusy = true;
+  const r = await acctAsk('/pull', { token: ACCT.token }, 30000);
+  if (r.ok && r.save) { toast('이 계정은 초기화되었다 — 서버의 새 기록으로 바꾼다'); setTimeout(() => acctTake(r.save, true), 900); }
+  else _wipeBusy = false;
+}
 const OWNER_LS = 'baekgwi_owner', ACCTBAK_LS = 'baekgwi_acctbak', ACCTNEW_LS = 'baekgwi_acctnew';
 const ownerGet = () => { try { return localStorage.getItem(OWNER_LS) || ''; } catch (e) { return ''; } };
 const ownerSet = id => { try { if (id) localStorage.setItem(OWNER_LS, String(id)); else localStorage.removeItem(OWNER_LS); } catch (e) {} };

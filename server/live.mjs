@@ -3821,6 +3821,9 @@ async function handle(req, res) {
         return send(res, 400, { ok: false, why: '걸 것이 없다' });
       const s = await soulGet(id);
       if (!s) return send(res, 401, { ok: false, why: '없는 아이디' });
+      /* 판 89 — 초기화된 계정: 초기화 표(_wipe)를 모르는 기계가 옛 기록을 되올리지 못하게 막는다 */
+      { const cur = s.save ? jsonOr(s.save) : null, w = (cur && +cur._wipe) || 0;
+        if (w && +q.save._wipe !== w) return send(res, 409, { ok: false, wiped: true, why: '이 계정은 초기화되었다 — 서버의 것을 받아 온다' }); }
       const at = Date.now();
       s.save = JSON.stringify(q.save); s.saved = at;
       await soulPut(s);
