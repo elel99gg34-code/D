@@ -35552,14 +35552,56 @@ function acctNudge() {
   _pushWait = setTimeout(() => { acctPush().catch(() => {}); }, 8000);
 }
 /* 내려받는다 — 덮기 전에 어느 쪽이 새것인지 보여 준다 */
-function acctTake(save) {
+function acctTake(save, other) {
   try {
     const run = save._run; delete save._run;
+    if (other) acctClearLocal();                 /* 판 88 — 다른 계정의 것은 모험 · 백업까지 걷어 낸다 */
     localStorage.setItem(META_KEY, JSON.stringify(save));
-    /* 걸어 둔 쪽에 모험이 있을 때만 덮는다 — 없으면 이 기계의 모험을 지킨다 */
+    /* 걸어 둔 쪽에 모험이 있을 때만 덮는다 — 없으면 이 기계의 모험을 지킨다 (같은 사람의 기계일 때) */
     if (run) localStorage.setItem(SAVE_KEY, run);
+    if (ACCT && ACCT.id) ownerSet(ACCT.id);
+    window.__noSave = true;                      /* 다시 켜는 사이에 손에 든 옛 기록을 되적지 않게 */
     location.reload();
   } catch (e) { toast('받아 오지 못했다'); }
+}
+/* ══ 판 88 — 이 기계의 기록은 누구의 것인가 ═══════════════════════
+   예전에는 서버에 저장이 없는 계정으로 들어오면 「이 기계의 것」을 그대로 그 계정에 올렸다.
+   그래서 한 계정으로 14막까지 오른 뒤 다른 계정으로 들어오면 그 계정도 14막이 되었다.
+   이제 기계의 기록에 주인(OWNER_LS)을 적어 둔다.
+     · 주인이 아닌 계정으로 들어오면 — 그 계정의 저장을 받아 오고, 없으면 새로 시작한다 (섞지 않는다)
+       앞 주인의 기록은 이 기계에 한 벌 남겨 둔다 (ACCTBAK_LS) — 서버에도 이미 올라가 있다
+     · 주인이 없는 기록(로그인하기 전에 하던 것)은 예전처럼 처음 들어온 계정에 올린다
+     · 로그아웃할 때는 먼저 서버에 올리고 나간다 */
+const OWNER_LS = 'baekgwi_owner', ACCTBAK_LS = 'baekgwi_acctbak', ACCTNEW_LS = 'baekgwi_acctnew';
+const ownerGet = () => { try { return localStorage.getItem(OWNER_LS) || ''; } catch (e) { return ''; } };
+const ownerSet = id => { try { if (id) localStorage.setItem(OWNER_LS, String(id)); else localStorage.removeItem(OWNER_LS); } catch (e) {} };
+function acctClearLocal() {
+  for (const k of [META_KEY, SAVE_KEY, META_BAK, META_BAD, RUN_BAK]) try { localStorage.removeItem(k); } catch (e) {}
+}
+function acctBackupLocal(who) {
+  try { localStorage.setItem(ACCTBAK_LS, JSON.stringify({ id: who, at: Date.now(), meta: localStorage.getItem(META_KEY), run: localStorage.getItem(SAVE_KEY) })); } catch (e) {}   /* 칸이 모자라면 버린다 — 서버에 있다 */
+}
+/* 로그인한 뒤 — 이 기계의 기록이 다른 계정의 것이면 섞지 않고 갈아탄다. 갈아타면 true (새로 고친다) */
+function acctSwitchIfOther(r) {
+  const own = ownerGet();
+  if (!own || own === r.id) { ownerSet(r.id); return false; }
+  acctBackupLocal(own);
+  try { if (G.run) G.run = null; } catch (e) {}
+  if (r.save) { try { localStorage.setItem(ACCTNEW_LS, 'take'); } catch (e) {} acctTake(r.save, true); return true; }
+  window.__noSave = true;                        /* 손에 든 앞 계정의 기록을 되적지 않게 */
+  acctClearLocal(); ownerSet(r.id);
+  try { localStorage.setItem(ACCTNEW_LS, 'fresh'); } catch (e) {}
+  location.reload(); return true;
+}
+/* 갈아탄 뒤 — 말해 주고, 새 계정이면 첫 기록을 올린다 */
+function acctOwnerTick() {
+  if (acctOn() && !ownerGet()) ownerSet(ACCT.id);                       /* 이 판 전부터 들어와 있던 사람 */
+  if (!acctOn() && !ownerGet() && lastId()) ownerSet(lastId());          /* 이 판 전에 나갔던 기계 — 마지막 계정의 것으로 본다 */
+  let f = ''; try { f = localStorage.getItem(ACCTNEW_LS) || ''; } catch (e) {}
+  if (!f || !acctOn()) return;
+  try { localStorage.removeItem(ACCTNEW_LS); } catch (e) {}
+  if (f === 'fresh') { acctPush().catch(() => {}); toast(`${ACCT.nick || ACCT.id} — 새 계정이라 처음부터 시작한다 (앞 계정의 기록은 그 계정에 그대로 있다)`); }
+  else toast(`${ACCT.nick || ACCT.id} — 이 계정에 저장된 기록으로 바꿨다`);
 }
 function whenSay(t) {
   if (!t) return '없음';
@@ -35647,6 +35689,7 @@ function showRecover(after) {
     };
     p.querySelector('#rv_ok').onclick = async () => {
       closeTop();
+      if (acctSwitchIfOther(r)) return;                 /* 판 88 — 다른 계정의 기록과 섞지 않는다 */
       if (r.save) acctPick(r.save, r.at);
       else { await acctPush().catch(() => {}); if (after) after(); if (typeof titleAcctPaint === 'function') titleAcctPaint(); }
     };
@@ -35705,7 +35748,11 @@ function drawAcct(n) {
       tell('', true);
       acctPick(r.save, r.at);
     };
-    n.querySelector('#ac_out').onclick = () => {
+    n.querySelector('#ac_out').onclick = async () => {
+      busy(true); tell('서버에 저장하고 나가는 중…', true);
+      try { if (G.run) saveRun(); } catch (e) {}
+      const pr = await acctPush().catch(() => ({ ok: false })); busy(false);   /* 판 88 — 나가기 전에 올린다 */
+      if (!pr.ok && !confirm('서버에 저장하지 못했다 — 그래도 나갈까? (이 기계에는 남아 있다)')) { tell('나가지 않았다', false); return; }
       ACCT = { id: '', token: '', at: 0, nick: '' }; acctSave(); SND.ui(); chatClose();
       /* 로그인해야만 오른다 — 나가면 첫 화면(로그인 창)으로. 하던 모험은 이 기계에 남는다 */
       if (G.scene !== 'title') { try { if (G.run) saveRun(); } catch (e) {} G.run = null; showTitle(); return; }
@@ -35728,6 +35775,7 @@ function drawAcct(n) {
       pwEl.value = '';                        /* 적은 비밀번호는 곧바로 지운다 — 화면에도 기억에도 남기지 않는다 */
       ACCT = { id: r.id, token: r.token, at: r.at || 0, nick: r.nick || '' }; acctSave(); lastIdSave(r.id);
       SND.unlock();
+      if (acctSwitchIfOther(r)) { tell('계정을 바꾸는 중…', true); return; }   /* 판 88 — 다른 계정의 기록과 섞지 않는다 */
       if (r.save) { drawAcct(n); acctPick(r.save, r.at); }
       else {
         /* 처음 들어왔다 — 지금 이 기계의 것을 곧바로 저장한다 */
@@ -36836,6 +36884,7 @@ function liveTick() {
   try { warmTick(); } catch (e) { console.error('온정의 밤', e); }
   try { w3Tick(); } catch (e) { console.error('백야의 놀이터', e); }
   try { devAcctTick(); } catch (e) { console.error('개발자 계정', e); }
+  try { acctOwnerTick(); } catch (e) { console.error('기록의 주인', e); }
   try { eggTick(); } catch (e) { console.error('숨은 것', e); }
   try { if (OPT.clock) clockTick(); } catch (e) {}
   const k = liveEvent(), left = evLeft(), rn = liveRain();
