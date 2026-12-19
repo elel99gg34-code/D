@@ -7,7 +7,7 @@
      ④ 계정 지우기 — 신청 · 무르기 · 이레가 지나면 정리(시험에서는 짧게)
      ⑤ 오류 알림 — 묶어 세기 · 기기 한도 · 관리자만 본다
      ⑥ 점검 · 링크 금지 · 보이지 않는 글자 · /health · 배포 재시작(SIGTERM) 때 적고 내려간다
-     ⑦ 보안 (판 74) · ⑧ 온정의 밤 — 등불 나눔 (판 78) · ⑨ 백야의 놀이터 — 초대 (판 84)
+     ⑦ 보안 (판 74) · ⑧ 온정의 밤 — 등불 나눔 (판 78) · ⑨ 백야의 놀이터 — 초대 (판 84) · ⑩ 공식 개발자 계정 (판 87)
    node game/check-server.mjs
    ══════════════════════════════════════════════════════════ */
 import fs from 'fs';
@@ -148,6 +148,19 @@ console.log('■ 서버 검사');
     '백야의 놀이터 — 초대는 관리자만 · 닉네임으로 넣는다 · 초대받은 이만 들어간다');
   ok(miss.live.w3P.miss === '없는사람' + sf && byId.live.w3P.miss === '' && b2.allowed && !('w3P' in lv) && del.ok && !a2.allowed && Object.keys(del.live.w3P.ids).length === 1,
     '백야의 놀이터 — 없는 이는 없다고 · 아이디(큰 글자도) · 명단은 소식에 없다 · 내보내면 닫힌다');
+  s.kill();
+}
+/* ⑩ 공식 개발자 계정 (판 87) — 개발자 아이디만 열쇠를 받는다 · 남은 못 받는다 · 받은 열쇠는 공방 열쇠를 겸한다 */
+{
+  const s = await up({ DEV_ACCTS: 'devck1, devck2' }), sf = Date.now() % 100000;
+  const D = await ask(s, '/auth/signup', { id: 'devck1', pw: 'Abcd1234!x', nick: '개발' + (sf % 1000) }), N = await ask(s, '/auth/signup', { id: 'plain' + sf, pw: 'Abcd1234!x', nick: '보통' + (sf % 1000) });
+  const d = await ask(s, '/auth/dev', { token: D.token }), n = await ask(s, '/auth/dev', { token: N.token }), x = await ask(s, '/auth/dev', { token: 'nope' });
+  const L = await ask(s, '/auth/login', { id: 'devck1', pw: 'Abcd1234!x' }), d2 = await ask(s, '/auth/dev', { token: L.token });
+  const cutDef = { def: { n: 't', scenes: [] } };
+  const c1 = await ask(s, '/cast', { code: d.key, cut: cutDef, cutKey: d.key }), c0 = await ask(s, '/cast', { code: KEY, cut: cutDef, cutKey: 'wrong-cut-key-xx' });
+  ok(d.ok && d.key === KEY && n._s === 403 && !n.key && x._s === 401 && d2.ok && d2.key === KEY,
+    '공식 개발자 계정 — 개발자 아이디만 백야의 열쇠를 받는다 · 보통 계정은 403 · 표가 없으면 401');
+  ok(c1.why !== '공방 열쇠가 다르다' && c0.why === '공방 열쇠가 다르다', `개발자 계정의 열쇠는 공방 열쇠를 겸한다 · 틀린 공방 열쇠는 막힌다 (${c1._s}/${c0._s})`);
   s.kill();
 }
 const line = `■ 서버 검사 — 통과 ${good.length} · 고칠 것 ${bad.length}`;

@@ -775,6 +775,10 @@ function mailAdd(m) {
    짓는 법(def)은 장면 열둘 · 마흔 초까지. 낱말은 영문·숫자만 받고, 글은 길이만 자른다(게임이 다시 거른다) */
 const CUT_SHA = 'ca91a20e0af77c5c05e2f8511242e64fc2ea314972cc59ed2e06f6ec641c8f02';
 const cutKeyOk = k => typeof k === 'string' && k.length < 80 && same(sha(k.trim().toLowerCase()), CUT_SHA);
+/* 판 87 — 공식 개발자 계정. 아이디의 지문만 둔다 (DEV_ACCTS 환경 변수로 아이디를 더 얹을 수 있다 · 쉼표로).
+   이 계정으로 들어온 기계는 /auth/dev 에서 백야의 열쇠를 받아 모든 개발자 기능을 연다 */
+const DEV_ACCT_SHA = ['ca08d527f36c432d117ba7110618b994d12d2b83dc03d7513b8041f75221773b'].concat(String(process.env.DEV_ACCTS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean).map(x => crypto.createHash('sha256').update(x).digest('hex')));
+const devAcct = id => !!id && DEV_ACCT_SHA.includes(crypto.createHash('sha256').update(String(id).trim().toLowerCase()).digest('hex'));
 const CUTW = /^[a-zA-Z0-9]{1,12}$/;
 function cutDefClean(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.sc)) return null;
@@ -2411,7 +2415,7 @@ async function handle(req, res) {
         if (x.wheel && typeof x.wheel === 'object' && Array.isArray(x.wheel.slices)) for (const sl of x.wheel.slices.slice(0, 10)) if (sl && sl.patch && typeof sl.patch === 'object') pats.push(sl.patch);
       }
       /* 공방에서 지은 컷씬 — 공방 열쇠까지 맞아야 */
-      if (pats.some(x => x.cut && typeof x.cut === 'object' && x.cut.def) && !cutKeyOk(q.cutKey)) return send(res, 403, { ok: false, why: '공방 열쇠가 다르다' });
+      if (pats.some(x => x.cut && typeof x.cut === 'object' && x.cut.def) && !cutKeyOk(q.cutKey) && !(role === 'baekya' && CODE && same(String(q.cutKey || ''), CODE))) return send(res, 403, { ok: false, why: '공방 열쇠가 다르다' });   /* 공식 개발자 계정은 백야의 열쇠가 공방 열쇠를 겸한다 (판 87) */
       /* 비밀 코드 — 원문은 여기서 지문으로 바뀐다 */
       for (const x of pats) if (x.scode) { x.scode = scodePrep(x.scode); if (x.scode && x.scode.bad) return send(res, 400, { ok: false, why: x.scode.bad }); }
     }
@@ -3691,6 +3695,14 @@ async function handle(req, res) {
       if (!id) return send(res, 401, { ok: false, why: '들어와 있지 않다' });
       const nat = +(await get('nkat:' + id)) || 0;
       return send(res, 200, { ok: true, id, nick: await nickOf(id), nickNext: nat ? nat + NICK_GAP : 0, delUntil: (await uaGet(id)).delUntil || 0 });
+    }
+    /* 판 87 — 공식 개발자 계정인가. 맞으면 백야의 열쇠를 건넨다 (그 기계가 관리자 · 퍼뜨리기 · 어드민 핵 · 컷씬 공방을 연다) */
+    if (url.pathname === '/auth/dev') {
+      const id = await tokWho(q.token);
+      if (!id) return send(res, 401, { ok: false, why: '들어와 있지 않다' });
+      if (!devAcct(id) || !CODE) return send(res, 403, { ok: false, why: '개발자 계정이 아니다' });
+      alog(id, '공식 개발자 계정 — 열쇠를 받았다').catch(() => {});
+      return send(res, 200, { ok: true, dev: true, key: CODE });
     }
     /* 내 이모티콘 팩 */
     if (url.pathname === '/auth/emo') {

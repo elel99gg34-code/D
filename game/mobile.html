@@ -2263,6 +2263,7 @@ body.w3on #app,body.w3on :is(.evpill,.wmpill,.lkpill,#chatfab,.scpill,.whpill){v
   .bmon{min-width:0;max-width:56vw;padding:6px 10px}.bmon .bnm{font-size:14px}.btop{flex-direction:column;align-items:stretch}.btop .bmon.op{align-self:flex-end}
   .w3 .bchg{width:84px;height:84px}.bhint{display:none}.w3bxs{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}.w3tier{grid-template-columns:40px 1fr;}.w3tier>button{grid-column:1/-1}}
 @media (max-height:500px){.w3side{display:grid!important;grid-template-columns:1fr 1fr;top:50%;bottom:auto;transform:translateY(-50%)}.w3 .w3side button{width:46px;height:46px}}
+.devacct{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#2a1a08;background:linear-gradient(120deg,#ffe08a,#e8a83a);vertical-align:middle}
 /* ══ 亂 꼬인 패 (판 82) ══ */
 .card.tangled .face{filter:grayscale(.7) brightness(.8)}
 .card.tangled::after{content:'亂';position:absolute;inset:0;display:grid;place-items:center;font-size:54px;color:rgba(170,110,240,.85);text-shadow:0 0 12px #6a2aff,0 0 2px #000;pointer-events:none;z-index:6;
@@ -35656,7 +35657,7 @@ function showRecover(after) {
 function drawAcct(n) {
   const has = acctOn();
   n.innerHTML = has
-    ? `<div class="lb"><b>${wEsc(ACCT.nick || ACCT.id)} 님</b><small>아이디 ${wEsc(ACCT.id)} · 마지막 저장 — ${whenSay(ACCT.at)} · 바뀌면 스스로 저장된다</small></div>
+    ? `<div class="lb"><b>${wEsc(ACCT.nick || ACCT.id)} 님${devAcctOn() ? ' <span class="devacct">白夜 공식 개발자</span>' : ''}</b><small>아이디 ${wEsc(ACCT.id)} · 마지막 저장 — ${whenSay(ACCT.at)} · 바뀌면 스스로 저장된다</small></div>
        <div class="acctbtns">
          <button class="val" id="ac_nick">닉네임 바꾸기</button>
          <button class="val" id="ac_rc">찾기 암호 설정</button>
@@ -36834,6 +36835,7 @@ function liveTick() {
   try { luckyTick(); } catch (e) { console.error('행운의 진열', e); }
   try { warmTick(); } catch (e) { console.error('온정의 밤', e); }
   try { w3Tick(); } catch (e) { console.error('백야의 놀이터', e); }
+  try { devAcctTick(); } catch (e) { console.error('개발자 계정', e); }
   try { eggTick(); } catch (e) { console.error('숨은 것', e); }
   try { if (OPT.clock) clockTick(); } catch (e) {}
   const k = liveEvent(), left = evLeft(), rn = liveRain();
@@ -44900,6 +44902,53 @@ function caster() { return !!(META.codes && (META.codes[CAST_H] || baeksaOn()) &
 function baeksaOn() { return !!(META.codes && META.codes[BAEKSA_H1] && META.codes[BAEKSA_H2]); }
 function isBaeksa() { return baeksaOn() && !(META.codes[CAST_H] || META.codes[ADMIN_H]); }
 function admName() { return isBaeksa() ? '백사' : DEV_NAME; }
+/* ══ 판 87 — 공식 개발자 계정 ══════════════════════════════════
+   서버가 개발자 계정으로 아는 아이디로 들어오면(/auth/dev) 백야의 열쇠를 받아
+   이 기계에 관리자 · 퍼뜨리기 · 어드민 핵 · 컷씬 공방을 모두 연다.
+   나가면 그 계정이 연 것만 거둔다 — 이 기계에 원래 적어 둔 열쇠는 그대로 둔다.
+   어느 계정이 무엇을 열었는지는 이 기계에만 적는다 (DEVACCT_LS). */
+const DEVACCT_LS = 'baekgwi_devacct';
+const devAcctKeys = () => [ADMIN_H, CAST_H, ADMHACK_H, CUTMK_H];
+const devAcctRec = () => { try { return JSON.parse(localStorage.getItem(DEVACCT_LS) || 'null'); } catch (e) { return null; } };
+const devAcctOn = () => { const r = devAcctRec(); return !!(r && acctOn() && r.id === ACCT.id && castKey()); };
+let _devChk = '', _devBusy = false;
+async function devAcctCheck() {
+  if (_devBusy || !acctOn()) return; _devBusy = true;
+  try {
+    const id = ACCT.id, r = await acctAsk('/auth/dev', { token: ACCT.token }, 20000);
+    if (!acctOn() || ACCT.id !== id) return;
+    if (!r || !r.ok || !r.key) { if (r && r.status === 403 && (devAcctRec() || {}).id === id) devAcctDrop(); return; }
+    META.codes = META.codes || {};
+    let rec = devAcctRec(); const first = !rec || rec.id !== id;
+    if (first) rec = { id, pre: devAcctKeys().filter(k => META.codes[k]), hadCast: !!castKey(), hadCut: !!cutMkKey() };
+    try { localStorage.setItem(DEVACCT_LS, JSON.stringify(rec)); if (!castKey()) localStorage.setItem(CASTKEY, r.key); if (!cutMkKey()) localStorage.setItem(CUTMK_KEY, r.key); } catch (e) {}
+    devAcctFill();
+    if (first) {
+      toast('白夜 공식 개발자 계정 — 관리자 · 퍼뜨리기 · 어드민 핵 · 컷씬 공방이 모두 열렸다');
+      try { SND.unlock(); SND.gong && SND.gong(); stampWord('白 夜', '#ffe08a'); } catch (e) {}
+    }
+  } finally { _devBusy = false; }
+}
+/* 열쇠가 빠져 있으면 채운다 — 로그인 뒤 서버의 기록으로 META 를 바꿔 끼워도 다시 선다 */
+function devAcctFill() {
+  META.codes = META.codes || {}; let ch = false; const t = Date.now();
+  for (const k of devAcctKeys()) if (!META.codes[k]) { META.codes[k] = t; ch = true; }
+  if (ch) { saveMeta(); try { const tb = $('#topbar'); if (tb && G.run) { tb.remove(); renderTop(); } } catch (e) {} }
+}
+function devAcctDrop() {
+  const rec = devAcctRec(); if (!rec) return;
+  META.codes = META.codes || {};
+  for (const k of devAcctKeys()) if (!(rec.pre || []).includes(k)) delete META.codes[k];
+  try { if (!rec.hadCast) localStorage.removeItem(CASTKEY); if (!rec.hadCut) localStorage.removeItem(CUTMK_KEY); localStorage.removeItem(DEVACCT_LS); } catch (e) {}
+  saveMeta();
+  try { const tb = $('#topbar'); if (tb && G.run) { tb.remove(); renderTop(); } } catch (e) {}
+}
+function devAcctTick() {
+  if (acctOn()) {
+    if (_devChk !== ACCT.id) { _devChk = ACCT.id; devAcctCheck(); }
+    else if (devAcctOn() && devAcctKeys().some(k => !(META.codes || {})[k])) devAcctFill();
+  } else { _devChk = ''; if (devAcctRec()) devAcctDrop(); }
+}
 function baeksaGive(other) {
   if (!baeksaOn()) return `${other} 인을 마저 적으면 백사가 된다`;
   setTimeout(() => { closeTop(); showAdmin(); try { SND.unlock(); SND.gong(); stampWord('白 蛇', '#9fe8ff'); screenFlash('rgba(150,230,255,.35)', 700); } catch (e) {} }, 220);
